@@ -1,19 +1,16 @@
-name: "UCTronics Display"
-description: "UCTronics LCD Display"
-url: "https://github.com/UCTRONICS/UCTRONICS_RM0004_HA/tree/main/uc_tronics_display"
-version: "1.1.2"
+# https://contributors.home-assistant.io/apps/reference/configuration/
+name: "UCTRONICS LCD Display"
+version: "1.2.0"
 slug: "uc_tronics_display"
-init: false
+description: "Shows IP, CPU, RAM, temperature and disk use on the UCTRONICS rack's colour LCD"
+url: "https://github.com/alexeyzimarev/UCTRONICS_RM0004_HA/tree/main/uc_tronics_display"
+# Prebuilt by .github/workflows/builder.yaml; the Supervisor pulls the tag
+# matching version instead of compiling on the Pi.
+image: "ghcr.io/alexeyzimarev/uctronics-lcd-display"
 arch:
   - aarch64
-  - amd64
-  - armhf
-  - armv7
-  - i386
-gpio: true
-full_access: true
-devices: 
-  - "/dev/i2c-1"
-privileged: 
-  - "SYS_ADMIN"
-hassio_api: true
+init: false
+# The display shows the LAN IP, which the app only sees on the host network.
+host_network: true
+devices:
+  - /dev/i2c-1

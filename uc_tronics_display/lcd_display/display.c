@@ -12,15 +12,17 @@ int main(void)
 	
 	if(lcd_begin())      //LCD Screen initialization
 	{
-		return 0;
+		fprintf(stderr, "Could not open the LCD on /dev/i2c-1\n");
+		return 1;
 	}
+	printf("LCD initialised, cycling CPU / RAM / temperature / disk\n");
+	fflush(stdout);
 	sleep(1);
 	while(1)
 	{
 		lcd_display(symbol);
 		sleep(1);
         sleep(1);
-		printf("lcd display");
 		symbol++;
 		if(symbol==4)
         {
