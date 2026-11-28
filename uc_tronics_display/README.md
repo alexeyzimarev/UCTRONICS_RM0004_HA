@@ -1,17 +1,18 @@
-# UCTRONICS Display
+# UCTRONICS LCD Display
 
-Enables the the LCD display for UCTRONICS Pi 4 Rack Module.
+Drives the small 160×80 colour LCD on UCTRONICS Raspberry Pi racks, such as
+the Pi 5 rack (SKU RM0004), from Home Assistant OS.
 
-This addon includes a splash screen that will show you the system information.
+![The CPU page](https://raw.githubusercontent.com/alexeyzimarev/UCTRONICS_RM0004_HA/main/uc_tronics_display/logo.png)
 
-## First Step  - Enable i2c
-### Option 1  - Official
-[Official Documentation](https://www.home-assistant.io/common-tasks/os#enable-i2c-with-an-sd-card-reader) 
+The screen cycles through four pages, two seconds each:
 
-### Options 2 - Best Choise
-This addon from Adam Outler, [GitHub adamoutler](https://github.com/adamoutler/HassOSConfigurator/tree/main/Pi4EnableI2C) to first enable the I2C interface, you will need to reboot twice as per his documentation. After I2C is enabled then you wil be able to use this. 
+- the host's LAN IP address and CPU use
+- RAM use
+- CPU temperature
+- disk use of the Home Assistant data partition
 
-## Second Step - Enable this Addon.
-1. Start the Addon
-2. Check the "Log" and see if there are any errors.
-3. Your OLED should be displaying.
+You need I2C enabled on the host first. The Documentation tab explains how.
+
+This is a fixed fork of UCTRONICS's own app, which no longer installs on
+current Home Assistant OS.
