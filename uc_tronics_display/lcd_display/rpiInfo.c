@@ -1,188 +1,195 @@
 #include "rpiInfo.h"
 #include <stdio.h>
 #include <string.h>
-#include <sys/sysinfo.h>
-#include <sys/vfs.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <sys/ioctl.h>
-#include <netinet/in.h>
-#include <net/if.h>
-#include <unistd.h>
-#include <arpa/inet.h>
-#include <sys/ioctl.h>
-#include <linux/i2c.h>
-#include <linux/i2c-dev.h>
-#include <fcntl.h>
-#include "st7735.h"
 #include <stdlib.h>
+#include <sys/statvfs.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 
 /*
-* Get the IP address of wlan0 or eth0
+* Interfaces that belong to Docker or the Supervisor rather than the LAN.
 */
+static int is_container_interface(const char *name)
+{
+  return strncmp(name, "docker", 6) == 0
+      || strncmp(name, "hassio", 6) == 0
+      || strncmp(name, "veth", 4) == 0
+      || strncmp(name, "br-", 3) == 0;
+}
 
+/*
+* Get the LAN IPv4 address.
+*
+* Upstream read eth0 only. Home Assistant OS names the Pi's Ethernet port
+* end0, so look at every interface instead: skip loopback and container
+* interfaces, and prefer a wired address over a Wi-Fi (wl*) one.
+* Needs host_network: true, or the app only sees its own container network.
+*/
 char* get_ip_address(void)
 {
-    int fd;
-    struct ifreq ifr;
-    int symbol=0;
-    if (IPADDRESS_TYPE == ETH0_ADDRESS)
+  static char address[INET_ADDRSTRLEN];
+  struct ifaddrs *interfaces;
+  struct ifaddrs *ifa;
+  int best_rank = 0;
+
+  strcpy(address, "xxx.xxx.xxx.xxx");
+  if (getifaddrs(&interfaces) != 0)
+  {
+    return address;
+  }
+
+  for (ifa = interfaces; ifa != NULL; ifa = ifa->ifa_next)
+  {
+    if (ifa->ifa_addr == NULL || ifa->ifa_addr->sa_family != AF_INET)
+      continue;
+    if ((ifa->ifa_flags & IFF_LOOPBACK) || !(ifa->ifa_flags & IFF_UP))
+      continue;
+    if (is_container_interface(ifa->ifa_name))
+      continue;
+
+    int rank = strncmp(ifa->ifa_name, "wl", 2) == 0 ? 1 : 2;
+    if (rank > best_rank)
     {
-      fd = socket(AF_INET, SOCK_DGRAM, 0);
-      /* I want to get an IPv4 IP address */
-      ifr.ifr_addr.sa_family = AF_INET;
-      /* I want IP address attached to "eth0" */
-      strncpy(ifr.ifr_name, "eth0", IFNAMSIZ-1);
-      symbol=ioctl(fd, SIOCGIFADDR, &ifr);
-      close(fd);
-      if(symbol==0)
-      {
-        return inet_ntoa(((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr);
-      }
-      else
-      {
-        char* buffer="xxx.xxx.xxx.xxx";
-        return buffer;
-      }
+      inet_ntop(AF_INET, &((struct sockaddr_in *)ifa->ifa_addr)->sin_addr,
+                address, sizeof(address));
+      best_rank = rank;
     }
-    else if (IPADDRESS_TYPE == WLAN0_ADDRESS)
-    {
-        fd = socket(AF_INET, SOCK_DGRAM, 0);
-        /* I want to get an IPv4 IP address */
-        ifr.ifr_addr.sa_family = AF_INET;
-        /* I want IP address attached to "wlan0" */
-        strncpy(ifr.ifr_name, "wlan0", IFNAMSIZ-1);
-        symbol=ioctl(fd, SIOCGIFADDR, &ifr);
-        close(fd);    
-        if(symbol==0)
-        {
-          return inet_ntoa(((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr);   
-        }
-        else
-        {
-          char* buffer="xxx.xxx.xxx.xxx";
-          return buffer;
-        }
-    }
-    else
-    {
-      char* buffer="xxx.xxx.xxx.xxx";
-      return buffer;
-    }
+  }
+
+  freeifaddrs(interfaces);
+  return address;
 }
 
 /*
-* get ram memory
+* Get RAM size and the RAM still available, in GB.
+*
+* Upstream used MemFree, which counts the kernel's disk cache as used and
+* makes RAM look almost full. MemAvailable is what free(1) reports.
 */
-void get_cpu_memory(float *Totalram,float *freeram)
+void get_cpu_memory(float *Totalram, float *freeram)
 {
-  struct sysinfo s_info;
+  char line[128];
+  char key[64];
+  unsigned long value = 0;
+  FILE *fp = fopen("/proc/meminfo", "r");
 
-  unsigned int value=0;
-  unsigned char buffer[100]={0};
-  unsigned char famer[100]={0};
-    if(sysinfo(&s_info)==0)            //Get memory information
-    {
-        FILE* fp=fopen("/proc/meminfo","r");
-        if(fp==NULL)
-        {
-            return ;
-        }
-        while(fgets(buffer,sizeof(buffer),fp))
-        {
-            if(sscanf(buffer,"%s%u",famer,&value)!=2)
-            {
-            continue;
-            }
-            if(strcmp(famer,"MemTotal:")==0)
-            {
-             *Totalram=value/1000.0/1000.0;
-            }
-            else if(strcmp(famer,"MemFree:")==0)
-            {
-              *freeram=value/1000.0/1000.0;
-            }
-        }
-        fclose(fp);    
-    }   
+  if (fp == NULL)
+  {
+    return;
+  }
+  while (fgets(line, sizeof(line), fp))
+  {
+    if (sscanf(line, "%63s %lu", key, &value) != 2)
+      continue;
+    if (strcmp(key, "MemTotal:") == 0)
+      *Totalram = value / 1000.0 / 1000.0;
+    else if (strcmp(key, "MemAvailable:") == 0)
+      *freeram = value / 1000.0 / 1000.0;
+  }
+  fclose(fp);
 }
 
 /*
-* get sd memory
+* Get the size and used space of the data partition, in MiB.
+*
+* The app's root filesystem lives on the Home Assistant OS data partition, so
+* "/" reports that partition wherever it is: SD card, USB or NVMe.
+* Upstream returned whole GiB, which skews the percentage on small cards.
 */
 void get_sd_memory(uint32_t *MemSize, uint32_t *freesize)
 {
-    struct statfs diskInfo;
-    statfs("/",&diskInfo);
-    unsigned long long blocksize = diskInfo.f_bsize;// The number of bytes per block
-    unsigned long long totalsize = blocksize*diskInfo.f_blocks;//Total number of bytes	
-    *MemSize=(unsigned int)(totalsize>>30);
+  struct statvfs disk;
 
-
-    unsigned long long size = blocksize*diskInfo.f_bfree; //Now let's figure out how much space we have left
-    *freesize=size>>30;
-    *freesize=*MemSize-*freesize;
+  *MemSize = 0;
+  *freesize = 0;
+  if (statvfs("/", &disk) != 0)
+  {
+    return;
+  }
+  unsigned long long total = (unsigned long long)disk.f_frsize * disk.f_blocks;
+  unsigned long long free = (unsigned long long)disk.f_frsize * disk.f_bfree;
+  *MemSize = total >> 20;
+  *freesize = (total - free) >> 20;   /* the caller treats this as used space */
 }
 
-
 /*
-* get hard disk memory
+* Extra disk, added to the data partition's figures.
+*
+* Upstream ran `df -l | grep /dev/sda` here for Raspberry Pi OS with a USB
+* drive, and closed the popen() stream with fclose(), leaving a zombie process
+* behind on every disk page. Under Home Assistant OS, get_sd_memory() already
+* covers the data partition, so there is nothing to add.
 */
 uint8_t get_hard_disk_memory(uint16_t *diskMemSize, uint16_t *useMemSize)
 {
   *diskMemSize = 0;
   *useMemSize = 0;
-  uint8_t diskMembuff[10] = {0};
-  uint8_t useMembuff[10] = {0};
-  FILE *fd = NULL;
-  fd=popen("df -l | grep /dev/sda | awk '{printf \"%s\", $(2)}'","r"); 
-  fgets(diskMembuff,sizeof(diskMembuff),fd);
-  fclose(fd);
-
-  fd=popen("df -l | grep /dev/sda | awk '{printf \"%s\", $(3)}'","r"); 
-  fgets(useMembuff,sizeof(useMembuff),fd);
-  fclose(fd);
-
-  *diskMemSize = atoi(diskMembuff)/1024/1024;
-  *useMemSize  = atoi(useMembuff)/1024/1024;
+  return 0;
 }
 
 /*
-* get temperature
+* Get the SoC temperature.
 */
-
 uint8_t get_temperature(void)
 {
-    FILE *fd;
-    unsigned int temp;
-    char buff[10] = {0};
-    fd = fopen("/sys/class/thermal/thermal_zone0/temp","r");
-    fgets(buff,sizeof(buff),fd);
-    sscanf(buff, "%d", &temp);
-    fclose(fd);
-    return TEMPERATURE_TYPE == FAHRENHEIT ? temp/1000*1.8+32 : temp/1000;    
+  FILE *fd;
+  unsigned int temp = 0;
+
+  fd = fopen("/sys/class/thermal/thermal_zone0/temp", "r");
+  if (fd == NULL)
+  {
+    return 0;
+  }
+  if (fscanf(fd, "%u", &temp) != 1)
+  {
+    temp = 0;
+  }
+  fclose(fd);
+  double celsius = temp / 1000.0;
+  return (uint8_t)(TEMPERATURE_TYPE == FAHRENHEIT ? celsius * 1.8 + 32 : celsius);
 }
 
 /*
-* Get cpu usage
+* Get CPU usage in percent since the previous call.
+*
+* Upstream parsed `top`, whose output differs between BusyBox (Home Assistant
+* OS) and procps, so it showed 100% or more. /proc/stat is the same everywhere.
+* The first call returns the average since boot.
 */
 uint8_t get_cpu_message(void)
 {
-    FILE * fp;
-    uint8_t usCpuBuff[5] = {0};
-    uint8_t syCpubuff[5] = {0};
-    int usCpu = 0;
-    int syCpu = 0;
+  static unsigned long long prev_total = 0;
+  static unsigned long long prev_idle = 0;
+  unsigned long long user = 0, nice = 0, system = 0, idle = 0;
+  unsigned long long iowait = 0, irq = 0, softirq = 0, steal = 0;
+  FILE *fp = fopen("/proc/stat", "r");
 
-    fp=popen("top -bn1 | grep %Cpu | awk '{printf \"%.2f\", $(2)}'","r");    //Gets the load on the CPU
-    fgets(usCpuBuff, sizeof(usCpuBuff),fp);                                    //Read the user CPU load
-    pclose(fp);    
+  if (fp == NULL)
+  {
+    return 0;
+  }
+  int fields = fscanf(fp, "cpu %llu %llu %llu %llu %llu %llu %llu %llu",
+                      &user, &nice, &system, &idle,
+                      &iowait, &irq, &softirq, &steal);
+  fclose(fp);
+  if (fields < 4)
+  {
+    return 0;
+  }
 
-    fp=popen("top -bn1 | grep %Cpu | awk '{printf \"%.2f\", $(4)}'","r");    //Gets the load on the CPU
-    fgets(syCpubuff, sizeof(syCpubuff),fp);                                    //Read the system CPU load
-    pclose(fp);   
-    usCpu = atoi(usCpuBuff);
-    syCpu = atoi(syCpubuff);
-    return usCpu+syCpu;
-  
+  unsigned long long idle_all = idle + iowait;
+  unsigned long long total = user + nice + system + idle_all + irq + softirq + steal;
+  unsigned long long d_total = total - prev_total;
+  unsigned long long d_idle = idle_all - prev_idle;
+  prev_total = total;
+  prev_idle = idle_all;
+
+  if (d_total == 0)
+  {
+    return 0;
+  }
+  return (uint8_t)((d_total - d_idle) * 100 / d_total);
 }

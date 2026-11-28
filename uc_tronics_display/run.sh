@@ -1,17 +1,9 @@
 #!/usr/bin/with-contenv bashio
 
-echo "Start!"
-
-if ls /dev/i2c-1; then 
-    echo "Found i2c access!";
-    echo "Loading C script for UCTRONICS OLED...";
-
-    cd /lcd_display/
-    # make clean
-    make 
-
-    echo "UCTRONICS OLED Display now be showing information";
-    ./display
-else
-echo "no found i2c!"
+if [ ! -e /dev/i2c-1 ]; then
+    bashio::log.fatal "/dev/i2c-1 not found. Enable I2C on the host first (HassOS I2C Configurator, then two full reboots)."
+    exit 1
 fi
+
+bashio::log.info "Starting the UCTRONICS LCD display"
+exec /lcd_display/display

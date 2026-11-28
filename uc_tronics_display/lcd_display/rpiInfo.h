@@ -8,11 +8,10 @@
 #define TEMPERATURE_TYPE  CELSIUS
 /**********Select display temperature type**************/
 
-/**********Select display network IP type**************/
-#define ETH0_ADDRESS    0
-#define WLAN0_ADDRESS   1
-#define IPADDRESS_TYPE  ETH0_ADDRESS  // or WLAN0_ADDRESS for WiFi
-/**********Select display network IP type**************/
+/**********Display network IP**************/
+/* get_ip_address() now picks the LAN interface itself (wired first, then
+   Wi-Fi), so the upstream ETH0_ADDRESS / WLAN0_ADDRESS switch is gone. */
+/**********Display network IP**************/
 
 
 /************************Turn off the IP display. Can customize the display****************/

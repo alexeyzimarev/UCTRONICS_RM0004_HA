@@ -324,17 +324,17 @@ void lcd_display_disk(void)
   uint32_t sdMemSize = 0; 
   uint32_t sdUseMemSize = 0;
 
-  uint16_t memTotal = 0;
-  uint16_t useMemTotal = 0;
+  uint32_t memTotal = 0;      /* MiB; 16 bits would overflow past 64 GiB */
+  uint32_t useMemTotal = 0;
   uint16_t residue = 0;
   uint8_t residueStr[10] = {0};
-  
+
   get_sd_memory(&sdMemSize,&sdUseMemSize);
   get_hard_disk_memory(&diskMemSize,&diskUseMemSize);
 
   memTotal = sdMemSize+diskMemSize;
   useMemTotal = sdUseMemSize+diskUseMemSize;
-  residue = useMemTotal * 1.0 / memTotal * 100;
+  residue = memTotal ? (uint16_t)(useMemTotal * 100.0 / memTotal + 0.5) : 0;
   sprintf(residueStr, "%d", residue);
 
   lcd_fill_rectangle(0,35,ST7735_WIDTH,20,ST7735_BLACK);
