@@ -4,6 +4,9 @@ version: "1.2.0"
 slug: "uc_tronics_display"
 description: "Shows IP, CPU, RAM, temperature and disk use on the UCTRONICS rack's colour LCD"
 url: "https://github.com/alexeyzimarev/UCTRONICS_RM0004_HA/tree/main/uc_tronics_display"
+# Prebuilt by .github/workflows/builder.yaml; the Supervisor pulls the tag
+# matching version instead of compiling on the Pi.
+image: "ghcr.io/alexeyzimarev/uctronics-lcd-display"
 arch:
   - aarch64
 init: false
